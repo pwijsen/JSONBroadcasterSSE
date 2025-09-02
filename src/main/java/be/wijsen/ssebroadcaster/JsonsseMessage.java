@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 
 public class JsonsseMessage {
 	
-	public String Message;
+	public String Message; //JSON 
 	public LocalDateTime TimeStamp=LocalDateTime.now();
 	
 }

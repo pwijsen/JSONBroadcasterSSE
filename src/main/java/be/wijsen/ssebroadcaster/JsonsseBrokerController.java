@@ -34,6 +34,9 @@ public class JsonsseBrokerController {
 	private TreeMap<String,TreeMap<String, SseEmitter>> emitters = new TreeMap<String,TreeMap<String, SseEmitter>>();  
 	private TreeMap<String, LocalDateTime> channelLastIncomingMessage=new TreeMap<String,LocalDateTime>(); //Key is the channelName, Value is the last incoming timestamp on this channel. This is used to see the latest activity.
 	
+	private boolean doLogging=false;
+	private TreeMap<LocalDateTime,BroadcastLogMessage> messageLogging=new TreeMap<LocalDateTime,BroadcastLogMessage>();
+	
 	DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 	
     @GetMapping(path="/subscribe/{channel}/{connectionid}")
@@ -66,7 +69,7 @@ public class JsonsseBrokerController {
     //2: Cleanup of all the emitters (remove the dead ones)
     @PostMapping(path="/push/{channel}",consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     private Object sendEvents(@PathVariable String channel,@RequestBody Object jsonObject, HttpServletRequest request) throws IOException {
-    	System.out.println("\n"+LocalDateTime.now().format(formatter) + " RECEIVED Request to Broadcast on channel "+channel+" Object :\n"+jsonObject);
+    	System.out.println("\n"+LocalDateTime.now().format(formatter) + " RECEIVED Request to Broadcast on channel '"+channel+"'.  Object :\n"+jsonObject);
 //    	String s1=request.getAuthType();
 //    	String s2=request.getCharacterEncoding();
 //    	String s3=request.getContentType();
@@ -119,7 +122,12 @@ public class JsonsseBrokerController {
     	TreeSet<String> failedClientIDs = new TreeSet<String>(); //Required because removal from active used collection is impossible
     	
     	 //There are clients connected to this subject
-    	
+    		BroadcastLogMessage logMessage=new BroadcastLogMessage();
+    		if(doLogging) messageLogging.put(LocalDateTime.now(),logMessage);
+    		logMessage.channel=channel;
+    		logMessage.jsonsseMessage=jsonObject;
+    		logMessage.receivedFrom=request.getLocalAddr();
+    		
     		int c=1;
     		for(String clientId:channelEmitters.keySet()) {
     			SseEmitter emitter=channelEmitters.get(clientId);
@@ -128,8 +136,9 @@ public class JsonsseBrokerController {
 	                emitter.send(jsonObject);
 	                System.out.println("Emitter "+c+". DONE sending to "+clientId);
 	                c++;
+	                logMessage.activeListeners.add(clientId);
 	            } catch (IOException e) {
-	            	System.out.println("WARNING : Closing "+clientId+". Message:"+e.getMessage());
+	            	System.out.println("WARNING : IOException from client "+clientId+". Message:"+e.getMessage()+". Closing this on the server side.");
 	            	//e.printStackTrace();
 	                emitter.completeWithError(e);
 	                failedClientIDs.add(clientId);
@@ -153,7 +162,7 @@ public class JsonsseBrokerController {
         }
         msg.Message="Thank you. Your message is broadcasted on channel "+channel+". FYI : There "+IS_ARE+" currently "+channelEmitters.size()+" subscriber"+S+" listening to this channel.";
         
-        System.out.println("END BROADCAST. FINISHED SUCCESSFULLY.");
+        System.out.println("END BROADCASTING MESSAGE.");
         
         return msg;
     	
@@ -168,16 +177,42 @@ public class JsonsseBrokerController {
     private Object listChannel() {
     	return channelLastIncomingMessage;
     }
+    
+    @GetMapping(path="/logging/get")
+    private Object getLogging() {
+    	return messageLogging;
+    }
+    
+    @GetMapping(path="/logging/clear")
+    private Object clearLogging() {
+    	messageLogging.clear();
+    	return "Logging Cleared";
+    }
+    
+    @GetMapping(path="/logging/switch")
+    private Object swithcLogging() {
+    	doLogging=!doLogging;
+    	return "Logging status switched to "+doLogging;
+    }
+   
+    @GetMapping(path="/hello")
+    private Object replyHello() {
+    	return "Hello";
+    }
    
     
     @GetMapping(path="/help")
     private Object getDoc() {
     	String s=new String();
     	s=s+"<p>";
+    	s=s+"Lifebit                           : GET  ../hello<br />";
     	s=s+"Post to a channel                 : POST  ../push/{channel}<br />";
     	s=s+"Subscribe to channel              : GET   ../subscribe/{channel}/{connectionid}<br />";
     	s=s+"Get current subscribers           : GET   ../subscribers<br />";
     	s=s+"Get list of available channels + timestamp of the last broadcast : GET   ../channels<br />";
+    	s=s+"Get logged message : GET   ../logging/get<br />";
+    	s=s+"Clear logged message : GET   ../logging/clear<br />";
+    	s=s+"Switch logging On or Off: GET   ../logging/switch<br />";
     	s=s+"</p>";
     	
     	return s;
